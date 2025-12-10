@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
+    <title>VCC Node - Dashboard</title>
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            padding: 20px;
+            background-color: #333;
+            font-family: "Times New Roman", Georgia, Serif;
+        }
+
+        .DashboardContent {
+            position: relative;
+            max-width: 1190px;
+            min-height: 500px;
+            margin: 0 auto;
+            color: silver;
+            background: radial-gradient(#770000, #550000);
+            border-radius: 15px;
+            padding-bottom: 40px;
+        }
+
+        .DashboardHeader {
+            color: silver;
+            background: radial-gradient(#770000, #550000);
+            text-align: center;
+            padding: 20px;
+            border-bottom: 6px solid silver;
+            border-radius: 15px 15px 0 0;
+        }
+
+        .DashboardHeader h1 {
+            margin: 0;
+            font-size: 2.5em;
+        }
+
+        .StatusMessage {
+            text-align: center;
+            padding: 30px;
+            color: #69db7c;
+            font-size: 1.3em;
+        }
+
+        .UserInfo {
+            width: 500px;
+            margin: 20px auto;
+            background-color: silver;
+            border-radius: 10px;
+            padding: 20px;
+            box-shadow: 10px 10px 10px rgba(0, 0, 0, 0.5);
+            color: black;
+        }
+
+        .UserInfo h2 {
+            margin: 0 0 15px 0;
+            color: #550000;
+            border-bottom: 2px solid #550000;
+            padding-bottom: 10px;
+        }
+
+        .UserInfo table {
+            width: 100%;
+        }
+
+        .UserInfo th {
+            text-align: right;
+            padding-right: 15px;
+            width: 150px;
+            color: #333;
+            font-weight: normal;
+        }
+
+        .UserInfo td {
+            padding: 8px 0;
+            color: black;
+        }
+
+        .ConnectionStatus {
+            text-align: center;
+            margin: 20px;
+            padding: 15px;
+            border-radius: 10px;
+            font-size: 1.1em;
+        }
+
+        .ConnectionStatus.connected {
+            background-color: rgba(105, 219, 124, 0.2);
+            color: #69db7c;
+            border: 2px solid #69db7c;
+        }
+
+        .ConnectionStatus.disconnected {
+            background-color: rgba(255, 107, 107, 0.2);
+            color: #ff6b6b;
+            border: 2px solid #ff6b6b;
+        }
+
+        .ActionButtons {
+            text-align: center;
+            margin-top: 30px;
+        }
+
+        .ActionButtons button {
+            padding: 12px 30px;
+            border-radius: 5px;
+            border: 1px solid #550000;
+            background-color: #550000;
+            color: silver;
+            cursor: pointer;
+            font-size: 1em;
+            font-family: "Times New Roman", Georgia, Serif;
+            transition: all 0.2s ease;
+            margin: 0 10px;
+        }
+
+        .ActionButtons button:hover {
+            background-color: #770000;
+            box-shadow: 0 0 5px rgba(119, 0, 0, 0.5);
+        }
+
+        .SystemInfo {
+            text-align: center;
+            margin-top: 40px;
+            color: rgba(192, 192, 192, 0.6);
+            font-size: 0.9em;
+        }
+
+        .OnlineUsers {
+            width: 500px;
+            margin: 20px auto;
+            background-color: rgba(192, 192, 192, 0.1);
+            border-radius: 10px;
+            padding: 15px;
+            border: 1px solid silver;
+        }
+
+        .OnlineUsers h3 {
+            margin: 0 0 10px 0;
+            color: silver;
+            font-size: 1.1em;
+        }
+
+        .OnlineUsers ul {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+        }
+
+        .OnlineUsers li {
+            padding: 5px 0;
+            color: #69db7c;
+        }
+
+        .OnlineUsers li::before {
+            content: "● ";
+            color: #69db7c;
+        }
+
+        #noUsers {
+            color: rgba(192, 192, 192, 0.5);
+            font-style: italic;
+        }
+    </style>
+</head>
+<body>
+    <div class="DashboardContent">
+        <div class="DashboardHeader">
+            <h1>VCC NODE DASHBOARD</h1>
+        </div>
+
+        <div class="StatusMessage" id="statusMessage">
+            Login Successful!
+        </div>
+
+        <div id="connectionStatus" class="ConnectionStatus connected">
+            WebSocket Connected
+        </div>
+
+        <div class="UserInfo">
+            <h2>Session Information</h2>
+            <table>
+                <tr>
+                    <th>Name:</th>
+                    <td id="userName">-</td>
+                </tr>
+                <tr>
+                    <th>Username:</th>
+                    <td id="userUsername">-</td>
+                </tr>
+                <tr>
+                    <th>Logged in as:</th>
+                    <td id="userRole">-</td>
+                </tr>
+                <tr>
+                    <th>Chat Only:</th>
+                    <td id="userChatOnly">-</td>
+                </tr>
+                <tr id="traineeRow" style="display: none;">
+                    <th>Trainees:</th>
+                    <td id="userTrainees">-</td>
+                </tr>
+                <tr>
+                    <th>Capabilities:</th>
+                    <td id="userCapabilities">-</td>
+                </tr>
+                <tr>
+                    <th>Socket ID:</th>
+                    <td id="socketId">-</td>
+                </tr>
+                <tr>
+                    <th>Login Time:</th>
+                    <td id="loginTime">-</td>
+                </tr>
+            </table>
+        </div>
+
+        <div class="OnlineUsers">
+            <h3>Online Volunteers</h3>
+            <ul id="onlineList">
+                <li id="noUsers">Loading...</li>
+            </ul>
+        </div>
+
+        <div class="ActionButtons">
+            <button id="logoutButton">Logout</button>
+        </div>
+
+        <div class="SystemInfo">
+            VCC Node - WebSocket-based Volunteer Communication System<br>
+            This is a development/test dashboard page.
+        </div>
+    </div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+        const token = localStorage.getItem('vcc_token');
+        const userDataStr = localStorage.getItem('vcc_user');
+
+        if (!token || !userDataStr) {
+            window.location.href = '/';
+        }
+
+        const userData = JSON.parse(userDataStr);
+        let socket = null;
+
+        // Display user info
+        document.getElementById('userName').textContent = `${userData.firstName} ${userData.lastName}`;
+        document.getElementById('userUsername').textContent = userData.username;
+        document.getElementById('userRole').textContent = userData.role || 'volunteer';
+        document.getElementById('userChatOnly').textContent = userData.isChatOnly ? 'Yes' : 'No';
+
+        // Show capabilities
+        if (userData.capabilities && userData.capabilities.length > 0) {
+            document.getElementById('userCapabilities').textContent = userData.capabilities.join(', ');
+        } else {
+            document.getElementById('userCapabilities').textContent = 'None';
+        }
+
+        // Show login time
+        if (userData.loginAt) {
+            const loginDate = new Date(userData.loginAt);
+            document.getElementById('loginTime').textContent = loginDate.toLocaleString();
+        }
+
+        // Show trainees if trainer role
+        if (userData.role === 'trainer' && userData.traineeNames && userData.traineeNames.length > 0) {
+            document.getElementById('traineeRow').style.display = 'table-row';
+            document.getElementById('userTrainees').textContent = userData.traineeNames.join(', ');
+        } else if (userData.role === 'trainer' && userData.traineeIds && userData.traineeIds.length > 0) {
+            // Fallback to IDs if names not available
+            document.getElementById('traineeRow').style.display = 'table-row';
+            document.getElementById('userTrainees').textContent = userData.traineeIds.join(', ');
+        }
+
+        // Connect WebSocket
+        socket = io({
+            auth: { token }
+        });
+
+        socket.on('connect', () => {
+            document.getElementById('connectionStatus').className = 'ConnectionStatus connected';
+            document.getElementById('connectionStatus').textContent = 'WebSocket Connected';
+        });
+
+        socket.on('connected', (data) => {
+            document.getElementById('socketId').textContent = socket.id;
+            console.log('Connected with data:', data);
+        });
+
+        socket.on('disconnect', () => {
+            document.getElementById('connectionStatus').className = 'ConnectionStatus disconnected';
+            document.getElementById('connectionStatus').textContent = 'WebSocket Disconnected - Reconnecting...';
+        });
+
+        socket.on('connect_error', (err) => {
+            console.error('Connection error:', err);
+            document.getElementById('connectionStatus').className = 'ConnectionStatus disconnected';
+            document.getElementById('connectionStatus').textContent = 'Connection Error: ' + err.message;
+
+            // If auth error, redirect to login
+            if (err.message.includes('Authentication') || err.message.includes('token')) {
+                localStorage.removeItem('vcc_token');
+                localStorage.removeItem('vcc_user');
+                setTimeout(() => {
+                    window.location.href = '/';
+                }, 2000);
+            }
+        });
+
+        socket.on('error', (err) => {
+            console.error('Socket error:', err);
+            document.getElementById('statusMessage').textContent = 'Error: ' + err.message;
+            document.getElementById('statusMessage').style.color = '#ff6b6b';
+        });
+
+        // Handle online users list
+        socket.on('onlineUsers', (users) => {
+            const list = document.getElementById('onlineList');
+            list.innerHTML = '';
+
+            if (users.length === 0) {
+                list.innerHTML = '<li id="noUsers">No other volunteers online</li>';
+            } else {
+                users.forEach(user => {
+                    const li = document.createElement('li');
+                    li.textContent = `${user.displayName} (${user.role})`;
+                    if (user.hotline) {
+                        li.textContent += ` - ${user.hotline}`;
+                    }
+                    list.appendChild(li);
+                });
+            }
+        });
+
+        // Handle forced logout
+        socket.on('forceLogout', (data) => {
+            alert(data.reason || 'You have been logged out');
+            localStorage.removeItem('vcc_token');
+            localStorage.removeItem('vcc_user');
+            window.location.href = '/';
+        });
+
+        // Logout button
+        document.getElementById('logoutButton').addEventListener('click', () => {
+            socket.disconnect();
+            localStorage.removeItem('vcc_token');
+            localStorage.removeItem('vcc_user');
+            window.location.href = '/';
+        });
+
+        // Request online users on load
+        socket.on('connect', () => {
+            socket.emit('getOnlineUsers');
+        });
+    </script>
+</body>
+</html>

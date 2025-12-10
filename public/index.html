@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
+    <title>LGBT National Help Center - Volunteer Login</title>
+    <link rel="stylesheet" href="/css/login.css">
+    <link rel="icon" href="/favicon.ico" type="image/x-icon">
+</head>
+<body>
+    <div class="LogonContent">
+        <div class="LogonHeader">
+            <h1>Volunteer Login</h1>
+            <p class="subtitle">LGBT National Help Center</p>
+        </div>
+
+        <div id="LogonMessage">Enter your credentials to log in</div>
+
+        <div id="Logon">
+            <form id="loginForm">
+                <div class="form-group">
+                    <label for="username">User ID</label>
+                    <input type="text" id="username" name="username"
+                           autocomplete="username" tabindex="1"
+                           placeholder="Enter your user ID" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="password">Password</label>
+                    <input type="password" id="password" name="password"
+                           autocomplete="current-password" tabindex="2"
+                           placeholder="Enter your password" required>
+                </div>
+
+                <div class="checkbox-group">
+                    <div class="checkbox-wrapper">
+                        <input type="checkbox" id="chatOnly" name="chatOnly" tabindex="3">
+                        <span class="checkmark"></span>
+                    </div>
+                    <label for="chatOnly">Chat Only Mode</label>
+                </div>
+
+                <div class="form-group">
+                    <label for="role">Login As</label>
+                    <select id="role" name="role" tabindex="4" disabled>
+                        <option value="">-- Verify credentials first --</option>
+                    </select>
+                </div>
+
+                <input type="hidden" id="hotline" name="hotline" value="">
+
+                <div id="traineeRow" class="form-group" style="display: none;">
+                    <label for="trainees">Select Trainees</label>
+                    <select id="trainees" name="trainees" multiple tabindex="5" size="4">
+                    </select>
+                    <small style="color: rgba(192,192,192,0.6); font-size: 0.8em; margin-top: 6px; display: block;">
+                        Hold Ctrl/Cmd to select multiple trainees
+                    </small>
+                </div>
+
+                <div id="LogonButtons">
+                    <input type="submit" id="submitButton" value="Login" tabindex="6">
+                </div>
+            </form>
+        </div>
+
+        <div class="login-footer">
+            VCC Node &bull; Secure Volunteer Access
+        </div>
+    </div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="/js/login.js"></script>
+</body>
+</html>
