@@ -2,193 +2,417 @@
 
 This file provides guidance to Claude Code for the Node.js rewrite of the VCC crisis support system.
 
-## Project Overview
+## Current Status (December 2024)
 
-Web-based volunteer crisis support system for LGBTQ+ helplines. Handles phone calls, chat support, volunteer management, and training.
+### What's Done
+- **Identity Module**: Login, JWT auth, roles/permissions - COMPLETE
+- **Resources Module**: Backend API for geospatial search - COMPLETE
+- **Core Managers**: connectionManager, callManager, chatManager - COMPLETE
+- **Database Migration**: Users and Resources fully migrated to new schema
 
-**Server**: vccnode.org (DigitalOcean droplet)
-**App Directory**: /var/www/vccnode
+### What's In Progress
+- Frontend volunteer dashboard
+- Telephony module (Twilio integration)
+- Chat module
+- GroupChat module
 
-## Commands
+### What's Not Started
+- Training module (WebRTC screen sharing)
+- Calendar module
+- Admin UI
 
+---
+
+## CRITICAL RULES
+
+### 1. Database Schema - USE NEW SCHEMA ONLY
+
+**The application uses ONE database: `vccnode`**
+
+All application code queries these tables:
+- `users` - User accounts
+- `roles` - Role definitions
+- `user_permissions` - User-role assignments
+- `sessions` - WebSocket session audit trail
+- `hotlines` - Hotline configurations
+- `resources` - Resource database (41,602 entries)
+- `zip_codes` - ZIP code coordinates (999,188 entries)
+- `resource_categories` - 27 resource categories
+- `call_log` - Call history
+- `chat_log` - Chat session history
+- `chat_messages` - Chat message history
+- `training_assignments` - Trainer/trainee pairings
+- `training_session_control` - Training session state
+
+**DO NOT**:
+- Query any other database
+- Reference old table names in code or comments
+- Create new database connections
+
+### 2. Test Account
+
+| Username | Password | Role | Purpose |
+|----------|----------|------|---------|
+| testuser | testing123 | volunteer | API testing |
+
+**Testing commands:**
 ```bash
-npm install          # Install dependencies
-npm run dev          # Development server
-npm run build        # Build for production
-pm2 start ecosystem.config.js  # Production start
-pm2 logs             # View logs
-pm2 restart all      # Restart app
+# Login and get token
+curl -s -X POST http://localhost:3000/api/identity/login \
+  -H "Content-Type: application/json" \
+  -d '{"username":"testuser","password":"testing123","role":"volunteer"}'
+
+# Use token for authenticated requests
+TOKEN="<token from login response>"
+curl -s http://localhost:3000/api/resources/meta/categories \
+  -H "Authorization: Bearer $TOKEN"
 ```
+
+### 3. Migration-First Development
+
+When new data is needed:
+1. Create migration script in `/migrations/`
+2. Run migration to populate new tables
+3. Write application code against new tables
+
+---
 
 ## Architecture
 
-See `ARCHITECTURE_PLAN.md` for full details. Key points:
+### Runtime Stack
+- Node.js 20 LTS
+- Express.js (HTTP)
+- Socket.IO (WebSocket)
+- MySQL 8
+- PM2 (process manager)
+- Nginx (reverse proxy + SSL)
 
-- **Runtime**: Node.js 20 LTS with Express.js
-- **Real-time**: Socket.IO for WebSocket connections
-- **Database**: MySQL 8 (existing schema from PHP system)
-- **Process Manager**: PM2
-- **Reverse Proxy**: Nginx with SSL (Let's Encrypt)
+### WebSocket-as-Session Pattern
 
-### Modules
+Connection IS the session:
+- JWT authenticates WHO the user is
+- WebSocket connection establishes THAT they're logged in
+- In-memory Maps provide O(1) state lookups
+- No database polling for online status
 
-| Module | Purpose |
-|--------|---------|
-| identity | Login, JWT auth, roles/permissions |
-| telephony | Twilio webhooks, call control, conferences |
-| chat | 1:1 crisis chat support |
-| groupchat | Multi-user volunteer coordination |
-| training | WebRTC screen sharing, trainer/trainee sessions |
-| resources | X/Y/Z geospatial search, CRUD |
-| calendar | Shift scheduling |
+```
+Login Flow:
+1. POST /api/identity/login → JWT token
+2. WebSocket connect with JWT → session created
+3. In-memory state updated → user is "online"
+4. WebSocket disconnect → session ended → user is "offline"
+```
+
+### File Structure
+
+```
+/var/www/vccnode/
+├── src/
+│   ├── index.js                    # Entry point, WebSocket handlers
+│   ├── config/
+│   │   ├── database.js             # MySQL connection pool
+│   │   └── socket.js               # Socket.IO setup
+│   ├── middleware/
+│   │   ├── auth.js                 # JWT validation middleware
+│   │   └── errorHandler.js         # Error handling
+│   ├── core/
+│   │   ├── connectionManager.js    # Online user state (in-memory)
+│   │   ├── callManager.js          # Active call state (in-memory)
+│   │   └── chatManager.js          # Active chat state (in-memory)
+│   ├── modules/
+│   │   ├── identity/
+│   │   │   ├── index.js
+│   │   │   ├── identity.routes.js  # HTTP endpoints
+│   │   │   └── identity.service.js # Business logic
+│   │   └── resources/
+│   │       ├── index.js
+│   │       ├── resources.routes.js # HTTP endpoints
+│   │       └── resources.service.js # Geospatial search logic
+│   └── shared/
+│       ├── db.js                   # Query helpers
+│       └── email.js                # Email (not implemented)
+├── migrations/
+│   ├── 001_users.js                # User migration (completed)
+│   └── 003_resources.js            # Resource migration (completed)
+├── public/                         # Static files
+├── package.json
+├── ecosystem.config.js             # PM2 config
+└── .env                            # Environment variables
+```
+
+---
 
 ## Database Schema
 
-See `schema_export.sql` for full schema. Critical tables:
+### users
+```sql
+CREATE TABLE users (
+  id INT PRIMARY KEY,
+  username VARCHAR(50) UNIQUE,
+  password_hash VARCHAR(255),      -- bcrypt (SHA1 auto-migrated on login)
+  first_name VARCHAR(50),
+  last_name VARCHAR(50),
+  email VARCHAR(100),
+  phone VARCHAR(20),
+  preferred_hotline_id INT,
+  is_active BOOLEAN DEFAULT TRUE
+);
+```
 
-### volunteers (users)
-- `UserId` (INT, PK) - Auto-increment ID
-- `UserName` (VARCHAR, unique) - Login username
-- `LoggedOn` - Session status (see below)
-- `trainer` / `trainee` - Permission flags (1 or NULL)
-- `groupChatMonitor` - GroupChat moderator permission
+### roles
+```sql
+CREATE TABLE roles (
+  id INT PRIMARY KEY AUTO_INCREMENT,
+  code VARCHAR(20) UNIQUE,         -- 'volunteer', 'trainer', 'admin', etc.
+  name VARCHAR(50),
+  can_take_calls BOOLEAN,
+  can_take_chats BOOLEAN,
+  can_monitor_groupchat BOOLEAN,
+  can_train BOOLEAN,
+  can_be_trained BOOLEAN,
+  can_admin_users BOOLEAN,
+  can_admin_resources BOOLEAN,
+  can_view_resources BOOLEAN,
+  sort_order INT
+);
+```
 
-**IMPORTANT**: Other tables reference `UserName` as `userID`, NOT the numeric `UserId`.
+### user_permissions
+```sql
+CREATE TABLE user_permissions (
+  id INT PRIMARY KEY AUTO_INCREMENT,
+  user_id INT REFERENCES users(id),
+  role_id INT REFERENCES roles(id),
+  is_active BOOLEAN DEFAULT TRUE
+);
+```
 
-### LoggedOn Values (User Roles)
-| Value | Role |
-|-------|------|
-| 0 | Logged out |
-| 1 | Regular volunteer |
-| 2 | Full Admin (stealth in GroupChat) |
-| 4 | Trainer |
-| 5 | Resource Only |
-| 6 | Trainee |
-| 7 | Admin Mini (limited admin) |
-| 8 | Group Chat Monitor (visible) |
-| 9 | Resource Admin |
+### resources
+```sql
+CREATE TABLE resources (
+  id INT PRIMARY KEY AUTO_INCREMENT,
+  legacy_idnum INT,                -- Original ID from old system
+  name VARCHAR(100),
+  name2 VARCHAR(100),
+  address1 VARCHAR(100),
+  address2 VARCHAR(100),
+  city VARCHAR(50),
+  state VARCHAR(10),
+  zip VARCHAR(20),
+  country VARCHAR(50),
+  phone VARCHAR(50),
+  phone_ext VARCHAR(10),
+  toll_free VARCHAR(50),
+  fax VARCHAR(50),
+  email VARCHAR(100),
+  website VARCHAR(255),
+  website2 VARCHAR(255),
+  website3 VARCHAR(255),
+  contact_name VARCHAR(100),
+  description TEXT,
+  notes TEXT,
+  type1-type8 VARCHAR(20),         -- Category codes
+  latitude DECIMAL(10,6),
+  longitude DECIMAL(10,6),
+  x DECIMAL(20,17),                -- Pre-computed for distance calc
+  y DECIMAL(20,17),
+  z DECIMAL(20,17),
+  is_national BOOLEAN,
+  is_local BOOLEAN,
+  is_closed BOOLEAN,
+  is_non_lgbt BOOLEAN,
+  hide_address BOOLEAN,
+  edit_date DATE
+);
+```
 
-### Other Key Tables
-- `CallerHistory` - Call logs (indexed on Date for performance)
-- `Resources` - Resource database with X/Y/Z coordinates
-- `ZipCodesPostal` - ZIP code lookup for geospatial search
-- `groupChatRooms` - GroupChat room management
-- `training_session_control` - Training session state
+### zip_codes
+```sql
+CREATE TABLE zip_codes (
+  id INT PRIMARY KEY AUTO_INCREMENT,
+  zip VARCHAR(10),
+  city VARCHAR(50),
+  state VARCHAR(10),
+  latitude DECIMAL(10,6),
+  longitude DECIMAL(10,6),
+  location_text VARCHAR(100),
+  location_type VARCHAR(20),       -- 'PRIMARY', 'ACCEPTABLE', etc.
+  country VARCHAR(10)
+);
+```
 
-## External Services
+---
 
-### Twilio (Telephony)
-- Voice SDK v2.x for browser-based calls
-- Webhooks for incoming calls, conference events
-- Access Tokens (not Capability Tokens)
+## API Endpoints
 
-### Geospatial (Resources)
-Uses X/Y/Z Cartesian coordinates for fast distance queries:
+### Identity Module
+
+| Method | Endpoint | Auth | Description |
+|--------|----------|------|-------------|
+| POST | /api/identity/login | No | Login, returns JWT |
+| POST | /api/identity/verify | No | Verify credentials only |
+| GET | /api/identity/trainees | No | List available trainees |
+| GET | /api/identity/hotlines | No | List hotlines |
+| GET | /api/identity/roles | No | List all roles |
+| POST | /api/identity/refresh | Yes | Refresh JWT token |
+
+### Resources Module
+
+| Method | Endpoint | Auth | Description |
+|--------|----------|------|-------------|
+| POST | /api/resources/search | Yes | Search resources |
+| GET | /api/resources/:id | Yes | Get single resource |
+| GET | /api/resources/meta/categories | Yes | List categories |
+| GET | /api/resources/meta/countries | Yes | List countries |
+| POST | /api/resources/findzip | Yes | Find ZIP from city/state |
+
+### Search Types
+- `zip` - Search by ZIP code with distance radius
+- `city` - Search by city and state
+- `state` - Search by state only
+- `name` - Search by resource name
+- `national` - US national resources
+- `international` - Resources by country
+
+---
+
+## Geospatial Search
+
+Resources use pre-computed X/Y/Z Cartesian coordinates for fast great-circle distance calculations:
+
 ```javascript
-// Convert lat/lon to unit vector
+// Convert lat/lon to unit sphere coordinates
 x = cos(lat) * cos(lon)
 y = cos(lat) * sin(lon)
 z = sin(lat)
 
-// Distance via dot product
-cos(angle) = x1*x2 + y1*y2 + z1*z2
-distance = EARTH_RADIUS * acos(dot_product)
+// Distance via dot product (much faster than haversine)
+dot_product = x1*x2 + y1*y2 + z1*z2
+distance_miles = EARTH_RADIUS * acos(dot_product) * conversion_factor
 ```
 
-## Authentication
+The `resources` and `zip_codes` tables have pre-computed x, y, z columns.
 
-### JWT-Based Auth
-- 8-hour token expiry
-- HttpOnly, Secure, SameSite cookies
-- Database verification on every request (check LoggedOn != 0)
+---
 
-### Caller Sessions (Chat/GroupChat)
-Anonymous callers don't have JWT - use session-based tracking for:
-- 1:1 chat callers
-- GroupChat participants
+## Commands
 
-## Key Business Logic
+```bash
+# Development
+npm install              # Install dependencies
+npm run dev              # Start with nodemon
 
-### Training System
-- Trainer can have multiple trainees simultaneously
-- `TraineeID` field stores comma-separated trainee usernames
-- WebRTC for screen sharing
-- Training calls use separate conference management
+# Production
+pm2 start ecosystem.config.js
+pm2 logs                 # View logs
+pm2 restart all          # Restart
 
-### GroupChat Moderation
-- Requires BOTH `groupChatMonitor = 1` AND appropriate `LoggedOn` value
-- `LoggedOn = 2` = stealth admin (invisible)
-- `LoggedOn = 8` = visible moderator
+# Database
+mysql -u root -p vccnode # Connect to database
 
-### Resource Search
-- ZIP code lookup → lat/lon → X/Y/Z coordinates
-- Radius search using dot product threshold
-- Results ordered by distance
+# Testing
+curl -X POST http://localhost:3000/api/identity/login \
+  -H "Content-Type: application/json" \
+  -d '{"username":"testuser","password":"testing123","role":"volunteer"}'
+```
+
+---
 
 ## Environment Variables
 
 ```env
-# Database
+# Database (vccnode)
 DB_HOST=localhost
 DB_DATABASE=vccnode
-DB_USERNAME=
-DB_PASSWORD=
+DB_USERNAME=<username>
+DB_PASSWORD=<password>
 
 # JWT
-JWT_SECRET=
+JWT_SECRET=<secret>
 JWT_ISSUER=vccnode.org
-JWT_EXPIRY=28800
+JWT_EXPIRY=28800          # 8 hours in seconds
 
-# Twilio
+# Server
+PORT=3000
+NODE_ENV=production
+ALLOWED_ORIGINS=https://vccnode.org
+
+# Twilio (not yet implemented)
 TWILIO_ACCOUNT_SID=
 TWILIO_AUTH_TOKEN=
 TWILIO_API_KEY=
 TWILIO_API_SECRET=
 TWILIO_TWIML_APP_SID=
-
-# Server
-PORT=3000
-NODE_ENV=production
 ```
 
-## Migration Notes
+---
 
-This is a rewrite of a PHP system. Key differences:
+## Next Steps
 
-| PHP System | Node.js System |
-|------------|----------------|
-| PHP-FPM processes | Single event loop |
-| Session files | JWT + Redis (optional) |
-| EventSource polling | Socket.IO |
-| File-based signaling | Socket.IO rooms |
-| Apache/Nginx proxy | Nginx → Node.js |
+1. **Frontend**: Build volunteer dashboard UI
+2. **Telephony**: Twilio integration for calls
+3. **Chat**: 1:1 crisis chat support
+4. **GroupChat**: Multi-volunteer chat rooms
+5. **Training**: WebRTC screen sharing
+6. **Calendar**: Shift scheduling
 
-## File Structure
+---
 
+## Code Verified Clean
+
+All application code has been reviewed. No references to old schema exist:
+- No queries to old tables
+- No old table names in comments
+- Single database connection to `vccnode`
+
+## SSH Keys
+
+- **SSH key passphrase**: `BarbMassapequa99+`
+- **Key file**: `~/.ssh/id_ed25519`
+- **New key (no passphrase)**: `~/.ssh/id_ed25519_vccnode` (use this one for GitHub)
+
+---
+
+## Production Database Access
+
+**Production server**: `volunteerlogin.org`
+
+### SSH Access
+- **Host**: volunteerlogin.org
+- **Username**: timtravelstead
+- **Password**: `BarbMassapequa99+`
+
+### Production MySQL (on volunteerlogin.org)
+- **Database**: hrbnxbfdau
+- **Username**: hrbnxbfdau
+- **Password**: `9zcMtcPYFs`
+
+### Local MySQL
+- **Root password**: `BarbMassapequa99+`
+- **Databases**:
+  - `vccnode` - New application database
+  - `hrbnxbfdau` - Local copy of production (synced from volunteerlogin.org)
+
+---
+
+## Migration Scripts
+
+### Sync Production Data
+```bash
+# Full sync from production + migrate to vccnode
+node migrations/003_resources.js
+
+# Skip sync, just migrate (if local hrbnxbfdau is already current)
+node migrations/003_resources.js --skip-sync
 ```
-/var/www/vccnode/
-├── src/
-│   ├── index.js              # Entry point
-│   ├── config/
-│   │   ├── database.js       # MySQL pool
-│   │   └── socket.js         # Socket.IO setup
-│   ├── middleware/
-│   │   ├── auth.js           # JWT validation
-│   │   └── permissions.js    # Role checks
-│   ├── modules/
-│   │   ├── identity/
-│   │   ├── telephony/
-│   │   ├── chat/
-│   │   ├── groupchat/
-│   │   ├── training/
-│   │   ├── resources/
-│   │   └── calendar/
-│   └── shared/
-│       ├── db.js             # Query helpers
-│       └── email.js          # Nodemailer
-├── package.json
-├── ecosystem.config.js       # PM2 config
-├── ARCHITECTURE_PLAN.md
-├── schema_export.sql
-└── .env
-```
+
+### Field Mappings
+- `GIVE_ADDR='Y'` → `hide_address=1` (hide the address)
+- `GIVE_ADDR='N'` → `hide_address=0` (show the address - 99.6% of records)
+- `GeoAccuracy='undefined'` → `geo_accuracy=NULL`
+
+---
+
+## Important Notes
+
+**WRITE EVERYTHING DOWN** - I do not retain memory between sessions. All credentials, decisions, and important context must be saved to this file.
